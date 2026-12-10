@@ -212,6 +212,19 @@ def valid_prior_view(item, current, pptx, origin, cache):
         return False
 
 
+def record_preview_failure(pptx: Path, reason: str) -> None:
+    pack_path = pptx.parent / "task_pack.json"
+    if not pack_path.is_file():
+        return
+    pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    state = pack.setdefault("state", {})
+    target = state.get("artifacts", {}).get("pptx") or "presentation.pptx"
+    if (pptx.parent / target).resolve() != pptx.resolve():
+        return
+    state.update(status="partial", current_stage="preview", last_error=reason, updated_at=_now())
+    save_json(pack_path, pack)
+
+
 def _write_review(pptx: Path, preview: Path, manifest: dict, results: dict) -> dict:
     from repair import unresolved_status
     passed = sorted(page for page, record in results.items() if record["status"] == "pass")
@@ -233,6 +246,10 @@ def _write_review(pptx: Path, preview: Path, manifest: dict, results: dict) -> d
     if pack_path.exists():
         pack = json.loads(pack_path.read_text(encoding="utf-8"))
         state = pack.setdefault("state", {})
+        if not manifest["text_verification"].get("ok"):
+            state["last_error"] = f"预览文字核对未通过：{text_failures}"
+        elif state.get("current_stage") == "preview" or str(state.get("last_error")).startswith("预览文字核对未通过："):
+            state["last_error"] = None
         state.update({"status": "reviewed" if status == "passed" else status,
                       "current_stage": "delivery" if status == "passed" else "visual_review", "updated_at": _now()})
         state.setdefault("artifacts", {}).update({"preview_manifest": str(preview / "manifest.json"),

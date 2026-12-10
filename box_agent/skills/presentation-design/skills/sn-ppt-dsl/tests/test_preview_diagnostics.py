@@ -26,6 +26,31 @@ def test_renderer_finds_bundled_fonts_from_an_empty_workdir(tmp_path):
     assert {str(fonts / name) for name in ("NotoSansCJKsc-Regular.otf", "NotoSansCJKsc-Bold.otf")} <= set(result.stdout.splitlines())
 
 
+def test_failed_preview_records_reason_and_successful_retry_clears_it(tmp_path, monkeypatch):
+    from pptx import Presentation
+    import dsl
+
+    pptx = tmp_path / "presentation.pptx"
+    presentation = Presentation()
+    presentation.slides.add_slide(presentation.slide_layouts[6])
+    presentation.save(pptx)
+    pack = tmp_path / "task_pack.json"
+    pack.write_text(json.dumps({"state": {"status": "rendered", "artifacts": {"pptx": str(pptx)}}}))
+    monkeypatch.setattr(sys, "argv", ["dsl.py", "preview", str(pptx)])
+    def unavailable_preview(*args):
+        raise ValueError("LibreOffice failed to render this deck")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(verify, "preview_pptx", unavailable_preview)
+        assert dsl.main() == 1
+    state = json.loads(pack.read_text())["state"]
+    assert (state["status"], state["current_stage"]) == ("partial", "preview")
+    assert "LibreOffice" in state["last_error"] and state["artifacts"]["pptx"] == str(pptx)
+    assert dsl.main() == 0
+    state = json.loads(pack.read_text())["state"]
+    assert state["last_error"] is None and state["current_stage"] == "visual_review"
+
+
 def test_numeric_comparison_preserves_signs_and_separates_sentence_commas():
     expected = [["报价日 2026-11-05，1 页", "增长 ＋8.59%", "总价 12,345.67 元"]]
     rendered = ["报价日 2026-11-05， 1 页\n增长 + 8.59 %\n总价 12,345.67 元"]

@@ -581,6 +581,12 @@ def main() -> int:
         error = {"ok": False, "error": str(exc)}
         if isinstance(getattr(exc, "details", None), dict):
             error.update(exc.details)
+        if args.command == "preview":
+            from review import record_preview_failure
+            try:
+                record_preview_failure(source, str(exc))
+            except (OSError, ValueError, TypeError, AttributeError) as state_error:
+                error["task_state_error"] = str(state_error)
         if args.command == "build":
             prior = (args.output or (source if source.is_dir() else source.parent) / "presentation.pptx").resolve()
             if prior.is_file():
